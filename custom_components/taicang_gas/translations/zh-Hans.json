@@ -1,0 +1,45 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "连接太仓华润燃气",
+        "description": "从华润燃气微网厅抓包获取 consNo（户号）、bo-token、refresh-token。首次配置需抓一次包，之后自动续期。",
+        "data": {
+          "cons_no": "燃气户号（consNo）",
+          "bo_token": "bo-token",
+          "refresh_token": "refresh-token",
+          "scan_interval": "业务数据刷新间隔（分钟）",
+          "tier1_max": "一档年度上限（m³）",
+          "tier1_price": "一档气价（元/m³）",
+          "tier2_max": "三档起始量（m³，一档+二档）",
+          "tier2_price": "二档气价（元/m³）",
+          "tier3_price": "三档气价（元/m³）",
+          "billing_cycle": "阶梯计费周期"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "无法连接燃气服务器，请检查令牌是否正确、网络是否可达",
+      "invalid_token": "令牌已失效，请重新抓包获取新鲜的 bo-token 和 refresh-token"
+    },
+    "abort": {
+      "already_configured": "该户号已配置"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "太仓华润燃气选项",
+        "data": {
+          "scan_interval": "业务数据刷新间隔（分钟）",
+          "tier1_max": "一档年度上限（m³）",
+          "tier1_price": "一档气价（元/m³）",
+          "tier2_max": "三档起始量（m³）",
+          "tier2_price": "二档气价（元/m³）",
+          "tier3_price": "三档气价（元/m³）",
+          "billing_cycle": "阶梯计费周期"
+        }
+      }
+    }
+  }
+}
