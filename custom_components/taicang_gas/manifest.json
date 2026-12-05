@@ -1,0 +1,12 @@
+{
+  "domain": "taicang_gas",
+  "name": "太仓华润燃气",
+  "codeowners": ["@cxyttboy"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/cxyttboy/ha-taicang-gas",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "requirements": [],
+  "version": "1.0.0"
+}
