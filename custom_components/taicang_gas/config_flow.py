@@ -115,7 +115,18 @@ class TaicangGasOptionsFlow(config_entries.OptionsFlow):
             new_rt = str(user_input.get(CONF_REFRESH_TOKEN) or "").strip()
             cons_no = str(user_input.get(CONF_CONS_NO) or d.get(CONF_CONS_NO, "")).strip()
 
-            new_data = {**d, CONF_CONS_NO: cons_no}
+            # 令牌与其它选项统一写入 options：async_create_entry 一定触发 reload，
+            # 避免直接修改 entry.data 在 OptionsFlow 中被延后导致提交后不生效。
+            options = {
+                k: v for k, v in user_input.items()
+                if k not in (CONF_CONS_NO, CONF_BO_TOKEN, CONF_REFRESH_TOKEN)
+            }
+            if cons_no:
+                options[CONF_CONS_NO] = cons_no
+            # 保留 options 中已生效的令牌，避免仅修改参数时被清空
+            for key in (CONF_BO_TOKEN, CONF_REFRESH_TOKEN):
+                if o.get(key):
+                    options[key] = o[key]
             if new_bo or new_rt:
                 if not (new_bo and new_rt):
                     errors["base"] = "invalid_token"
@@ -125,7 +136,7 @@ class TaicangGasOptionsFlow(config_entries.OptionsFlow):
                         session=async_get_clientsession(self.hass),
                     )
                     try:
-                        # 验证令牌链并换取新鲜令牌（旧令牌一次性，提交后立即作废）
+                        # 验证令牌有效（H5 不调用 doRefreshToken，回退业务接口探活）
                         await api.async_refresh_token()
                     except TokenExpiredError:
                         errors["base"] = "invalid_token"
@@ -133,17 +144,11 @@ class TaicangGasOptionsFlow(config_entries.OptionsFlow):
                         _LOGGER.warning("选项流程令牌验证失败: %s", e)
                         errors["base"] = "cannot_connect"
                     else:
-                        new_data[CONF_BO_TOKEN] = api.bo_token
-                        new_data[CONF_REFRESH_TOKEN] = api.refresh_token
+                        options[CONF_BO_TOKEN] = api.bo_token
+                        options[CONF_REFRESH_TOKEN] = api.refresh_token
+                        options[CONF_CONS_NO] = cons_no
 
             if not errors:
-                options = {
-                    k: v for k, v in user_input.items()
-                    if k not in (CONF_CONS_NO, CONF_BO_TOKEN, CONF_REFRESH_TOKEN)
-                }
-                if new_data != d:
-                    # 写回 data 会触发集成 reload，新令牌立即生效
-                    self.hass.config_entries.async_update_entry(self.config_entry, data=new_data)
                 return self.async_create_entry(title="", data=options)
 
         return self.async_show_form(
