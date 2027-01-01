@@ -62,10 +62,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.error("令牌失效，需重新抓包: %s", e)
             # 失效后 2 分钟再试一次，避免网络抖动误判
             if _retry < 1:
-                async_call_later(
-                    hass, TOKEN_RETRY_INTERVAL,
-                    lambda now: do_refresh(now, _retry + 1),
-                )
+                def _schedule_retry(now):
+                    # async_call_later 不 await 回调返回的协程，需显式创建任务
+                    hass.async_create_task(do_refresh(now, _retry + 1))
+                async_call_later(hass, TOKEN_RETRY_INTERVAL, _schedule_retry)
         except Exception as e:
             _LOGGER.warning("令牌刷新异常（下个周期重试）: %s", e)
 
@@ -74,8 +74,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id]["unsub_refresh"] = unsub
 
     # 启动后延迟 10 秒先刷一次，尽快把抓包时的旧令牌换成新鲜令牌
-    async def _first_refresh(_now):
-        await do_refresh(_now)
+    def _first_refresh(_now):
+        hass.async_create_task(do_refresh(_now))
 
     entry.async_on_unload(async_call_later(hass, 10, _first_refresh))
     entry.async_on_unload(unsub)
