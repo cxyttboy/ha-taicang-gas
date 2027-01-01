@@ -135,55 +135,54 @@ class TaicangGasApi:
             raise Exception(f"请求异常 {path}: {e}") from e
 
     async def async_refresh_token(self) -> Dict[str, Any]:
-        """滑动续期：用当前 bo + refresh 换一对全新令牌。
+        """校验/续期令牌，兼容微网厅 H5 与小程序两种渠道。
 
-        refresh-token 一次性，刷新后旧令牌立即失效，因此新令牌必须写回配置。
-        带重试，彻底失败抛 TokenExpiredError。
+        实测微网厅 H5 前端（mbhapp.crcgas.com）并不调用 /public/doRefreshToken：
+        它在 55 分钟后重新走微信 OAuth 拿 code，再调 getLoginInfo 换一对新令牌；
+        业务请求头只带 bo-token + consNo，不使用 refresh-token。
+        因此先尝试 doRefreshToken（小程序渠道可用），失败则回退为业务接口探活，
+        只要当前 bo-token 仍能正常取数就视为校验通过，不再误报 invalid_token。
         """
-        last_error: Optional[Exception] = None
-        for attempt in range(1, TOKEN_REFRESH_RETRIES + 1):
-            try:
-                async with self._session.get(
-                    f"{BASE_URL}{API_REFRESH_TOKEN}",
-                    headers=self._headers(),
-                    timeout=aiohttp.ClientTimeout(total=30),
-                ) as resp:
-                    if resp.status != 200:
-                        raise Exception(f"HTTP {resp.status}")
+        try:
+            async with self._session.get(
+                f"{BASE_URL}{API_REFRESH_TOKEN}",
+                headers=self._headers(),
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as resp:
+                if resp.status == 200:
                     data = await resp.json(content_type=None)
+                    if self._is_success(data):
+                        result = data.get("dataResult") or {}
+                        new_bo = result.get("bo-token") or result.get("boToken")
+                        new_rt = result.get("refresh-token") or result.get("refreshToken")
+                        if new_bo and new_rt:
+                            self.bo_token = new_bo
+                            self.refresh_token = new_rt
+                            self._last_refresh_ok = time.time()
+                            self._dead_since = None
+                            if self._on_token_refresh:
+                                await self._on_token_refresh(new_rt, new_bo)
+                            _LOGGER.info("令牌刷新成功（剩余 %s 分钟）", self.token_remaining_minutes())
+                            return {"bo": new_bo, "rt": new_rt}
+                    _LOGGER.debug("doRefreshToken 不适用当前渠道（%s），回退业务接口探活", data.get("msg"))
+                else:
+                    _LOGGER.debug("doRefreshToken HTTP %s，回退业务接口探活", resp.status)
+        except Exception as e:
+            _LOGGER.debug("doRefreshToken 不可用（%s），回退业务接口探活", e)
 
-                if not self._is_success(data):
-                    msg = str(data.get("msg", ""))
-                    raise TokenExpiredError(f"令牌刷新失败: {msg}")
-
-                result = data.get("dataResult") or {}
-                new_bo = result.get("bo-token") or result.get("boToken")
-                new_rt = result.get("refresh-token") or result.get("refreshToken")
-                if not new_bo or not new_rt:
-                    raise Exception("刷新响应缺少令牌字段")
-
-                self.bo_token = new_bo
-                self.refresh_token = new_rt
-                self._last_refresh_ok = time.time()
-                self._dead_since = None
-
-                if self._on_token_refresh:
-                    await self._on_token_refresh(new_rt, new_bo)
-
-                _LOGGER.info("令牌刷新成功（剩余 %s 分钟）", self.token_remaining_minutes())
-                return {"bo": new_bo, "rt": new_rt}
-
-            except TokenExpiredError:
-                raise
-            except Exception as e:
-                last_error = e
-                _LOGGER.warning("令牌刷新第 %d/%d 次失败: %s", attempt, TOKEN_REFRESH_RETRIES, e)
-                if attempt < TOKEN_REFRESH_RETRIES:
-                    await asyncio.sleep(3)
-
-        if self._dead_since is None:
+        # 回退：用业务接口验证当前 bo-token 是否有效
+        try:
+            await self.async_query_consumer()
+        except TokenExpiredError:
             self._dead_since = time.time()
-        raise TokenExpiredError(f"令牌刷新连续失败: {last_error}")
+            raise TokenExpiredError("微网厅令牌已过期，请用 Reqable 重新抓包获取 bo-token")
+        except Exception as e:
+            raise Exception(f"令牌探活失败: {e}") from e
+
+        self._last_refresh_ok = time.time()
+        self._dead_since = None
+        _LOGGER.info("令牌探活成功（bo-token 剩余 %s 分钟）", self.token_remaining_minutes())
+        return {"bo": self.bo_token, "rt": self.refresh_token}
 
     # ---------------- 业务接口 ----------------
     async def async_query_arrears(self) -> dict:
