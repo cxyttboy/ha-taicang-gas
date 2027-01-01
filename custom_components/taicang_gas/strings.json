@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "连接太仓华润燃气",
-        "description": "从华润燃气微网厅抓包获取 consNo（户号）、bo-token、refresh-token。首次配置需抓一次包，之后自动续期。",
+        "description": "从华润燃气微网厅 H5 抓包获取 consNo（户号）、bo-token、refresh-token。微网厅令牌约 55 分钟有效，过期后用「重新配置」填入新抓到的令牌继续。",
         "data": {
           "cons_no": "燃气户号（consNo）",
           "bo_token": "bo-token",
@@ -30,7 +30,7 @@
     "step": {
       "init": {
         "title": "太仓华润燃气选项",
-        "description": "令牌过期时，在下方填写新抓到的 bo-token 和 refresh-token（两项同时填写），提交后会自动验证并保存新鲜令牌；不需换令牌则留空。",
+        "description": "令牌约 55 分钟有效。过期时用 Reqable 重抓微网厅 H5 的 getLoginInfo 响应，在下方填入新的 bo-token 和 refresh-token（两项同时填写）；不需换令牌则留空。",
         "data": {
           "cons_no": "燃气户号（consNo）",
           "bo_token": "新 bo-token（留空表示沿用）",
