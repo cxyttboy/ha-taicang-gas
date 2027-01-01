@@ -30,7 +30,11 @@
     "step": {
       "init": {
         "title": "太仓华润燃气选项",
+        "description": "令牌过期时，在下方填写新抓到的 bo-token 和 refresh-token（两项同时填写），提交后会自动验证并保存新鲜令牌；不需换令牌则留空。",
         "data": {
+          "cons_no": "燃气户号（consNo）",
+          "bo_token": "新 bo-token（留空表示沿用）",
+          "refresh_token": "新 refresh-token（留空表示沿用）",
           "scan_interval": "业务数据刷新间隔（分钟）",
           "tier1_max": "一档年度上限（m³）",
           "tier1_price": "一档气价（元/m³）",
@@ -40,6 +44,10 @@
           "billing_cycle": "阶梯计费周期"
         }
       }
+    },
+    "error": {
+      "cannot_connect": "无法连接燃气服务器，请检查令牌是否正确、网络是否可达",
+      "invalid_token": "令牌已失效，请同时填写新抓到的 bo-token 和 refresh-token"
     }
   }
 }
