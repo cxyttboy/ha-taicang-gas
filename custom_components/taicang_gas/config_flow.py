@@ -97,24 +97,61 @@ class TaicangGasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return TaicangGasOptionsFlow(config_entry)
+        # HA 2024.11+ 中 OptionsFlow.config_entry 是只读 property，不能自行赋值
+        return TaicangGasOptionsFlow()
 
 
 class TaicangGasOptionsFlow(config_entries.OptionsFlow):
-    def __init__(self, config_entry):
-        self.config_entry = config_entry
+    """选项流程：可更新过期令牌，以及刷新周期、阶梯参数。"""
 
     async def async_step_init(self, user_input: dict | None = None) -> FlowResult:
-        if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-
+        errors: dict[str, str] = {}
         d = self.config_entry.data
         o = self.config_entry.options
         pick = lambda key, default: o.get(key, d.get(key, default))
 
+        if user_input is not None:
+            new_bo = str(user_input.get(CONF_BO_TOKEN) or "").strip()
+            new_rt = str(user_input.get(CONF_REFRESH_TOKEN) or "").strip()
+            cons_no = str(user_input.get(CONF_CONS_NO) or d.get(CONF_CONS_NO, "")).strip()
+
+            new_data = {**d, CONF_CONS_NO: cons_no}
+            if new_bo or new_rt:
+                if not (new_bo and new_rt):
+                    errors["base"] = "invalid_token"
+                else:
+                    api = TaicangGasApi(
+                        new_bo, new_rt, cons_no,
+                        session=async_get_clientsession(self.hass),
+                    )
+                    try:
+                        # 验证令牌链并换取新鲜令牌（旧令牌一次性，提交后立即作废）
+                        await api.async_refresh_token()
+                    except TokenExpiredError:
+                        errors["base"] = "invalid_token"
+                    except Exception as e:
+                        _LOGGER.warning("选项流程令牌验证失败: %s", e)
+                        errors["base"] = "cannot_connect"
+                    else:
+                        new_data[CONF_BO_TOKEN] = api.bo_token
+                        new_data[CONF_REFRESH_TOKEN] = api.refresh_token
+
+            if not errors:
+                options = {
+                    k: v for k, v in user_input.items()
+                    if k not in (CONF_CONS_NO, CONF_BO_TOKEN, CONF_REFRESH_TOKEN)
+                }
+                if new_data != d:
+                    # 写回 data 会触发集成 reload，新令牌立即生效
+                    self.hass.config_entries.async_update_entry(self.config_entry, data=new_data)
+                return self.async_create_entry(title="", data=options)
+
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema({
+                vol.Optional(CONF_CONS_NO, default=d.get(CONF_CONS_NO, "")): str,
+                vol.Optional(CONF_BO_TOKEN, default=""): str,
+                vol.Optional(CONF_REFRESH_TOKEN, default=""): str,
                 vol.Optional(CONF_SCAN_INTERVAL, default=pick(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)): vol.All(
                     vol.Coerce(int), vol.Range(min=1)
                 ),
@@ -125,4 +162,5 @@ class TaicangGasOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(CONF_TIER3_PRICE, default=pick(CONF_TIER3_PRICE, DEFAULT_TIER3_PRICE)): vol.Coerce(float),
                 vol.Optional(CONF_BILLING_CYCLE, default=pick(CONF_BILLING_CYCLE, DEFAULT_BILLING_CYCLE)): str,
             }),
+            errors=errors,
         )
